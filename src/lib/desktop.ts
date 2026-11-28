@@ -13,7 +13,9 @@ export interface DesktopBridge {
   store: { get(): Promise<any>; set(data: any): Promise<boolean> };
   secret: { has(): Promise<boolean>; set(key: string): Promise<boolean> };
   openExternal(url: string): Promise<boolean>;
-  openToolWindow(o: { url: string; title?: string; pinned?: boolean }): Promise<{ ok: boolean; error?: string }>;
+  openToolWindow(o: { url: string; title?: string; pinned?: boolean; prompt?: string }): Promise<{ ok: boolean; error?: string }>;
+  fillTool(url: string, prompt: string): Promise<{ ok: boolean; error?: string }>;
+  onFillStatus(cb: (p: { url: string; status: FillStatus }) => void): () => void;
   checkEmbed(url: string): Promise<{ embeddable: boolean; reason?: string }>;
   notify(title: string, body: string): Promise<boolean>;
   ai: {
@@ -22,6 +24,8 @@ export interface DesktopBridge {
     on(h: AiHandlers): () => void;
   };
 }
+
+export type FillStatus = 'filling' | 'filled' | 'no-input' | 'copied';
 
 declare global { interface Window { desktop?: DesktopBridge } }
 
@@ -37,6 +41,14 @@ export async function openToolWindow(url: string, title: string, pinned = false)
   if (desktop) return desktop.openToolWindow({ url, title, pinned });
   window.open(url, '_blank', 'noopener,noreferrer,width=1100,height=780');
   return { ok: true };
+}
+
+/** Open the tool and type the prompt into it. Never presses Generate. */
+export async function runInTool(url: string, title: string, prompt: string): Promise<FillStatus> {
+  if (desktop) { await desktop.openToolWindow({ url, title, prompt }); return 'filling'; }
+  try { await navigator.clipboard.writeText(prompt); } catch { /* clipboard blocked */ }
+  window.open(url, '_blank', 'noopener,noreferrer');
+  return 'copied';
 }
 
 export async function hasApiKey() {

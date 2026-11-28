@@ -389,3 +389,14 @@ textarea { resize: vertical; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
+
+/* ---------- run-in-tool status ---------- */
+.fill-status { display: flex; align-items: center; gap: 10px; font-size: 13.5px; padding: 10px 14px; border-radius: 12px; background: rgba(138, 92, 255, 0.12); border: 1px solid var(--edge-hi); }
+.fill-status .link { margin-left: auto; white-space: nowrap; }
+.fill-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #B49CFF; box-shadow: 0 0 10px #B49CFF; }
+.fill-filling .fill-dot { animation: pulse 1s ease-in-out infinite; }
+.fill-filled { background: rgba(52, 211, 153, 0.1); border-color: rgba(52, 211, 153, 0.35); }
+.fill-filled .fill-dot { background: var(--ok); box-shadow: 0 0 10px var(--ok); }
+.fill-no-input { background: rgba(255, 170, 80, 0.1); border-color: rgba(255, 170, 80, 0.35); }
+.fill-no-input .fill-dot { background: #FFB066; box-shadow: 0 0 10px #FFB066; }
+@keyframes pulse { 50% { opacity: .3; } }

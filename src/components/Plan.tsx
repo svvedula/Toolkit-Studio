@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { categoryById, toolBySlug } from '../data/catalog';
 import type { Blueprint, IntakeItem, PlanTask, Status } from '../lib/types';
 import { CopyButton, Icon, Orb, ToolChip } from './ui';
-import { openExternal, openToolWindow } from '../lib/desktop';
+import { desktop, openExternal, runInTool, type FillStatus } from '../lib/desktop';
 import { navigate } from '../lib/router';
 
 // ---------------- intake ----------------
@@ -66,6 +66,15 @@ function TaskCard({ task, visual, actions }: { task: PlanTask; visual?: string; 
   const [instruction, setInstruction] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [fill, setFill] = useState<FillStatus | null>(null);
+  useEffect(() => desktop?.onFillStatus(p => { if (p.url === tool.url) setFill(s => (s || p.status === 'filling' ? p.status : s)); }), [tool.url]);
+  const promptText = task.proposal ? task.proposal.prompt : task.prompt;
+  const fillMsg: Record<FillStatus, string> = {
+    filling: `Opening ${tool.name} and typing your prompt…`,
+    filled: `Prompt is in ${tool.name}. Check it there, then press Generate.`,
+    'no-input': `Couldn't find ${tool.name}'s prompt box. If it asked you to sign in, do that, then press Fill again. The prompt is also on your clipboard (Ctrl+V).`,
+    copied: `Prompt copied. Paste it into ${tool.name} with Ctrl+V.`,
+  };
   const diff = useMemo(() => (task.proposal ? wordDiff(task.prompt, task.proposal.prompt) : null), [task.prompt, task.proposal]);
 
   const next: Record<Status, Status> = { todo: 'doing', doing: 'done', done: 'todo' };
@@ -107,12 +116,19 @@ function TaskCard({ task, visual, actions }: { task: PlanTask; visual?: string; 
       )}
 
       <div className="task-actions">
-        <CopyButton text={task.proposal ? task.proposal.prompt : task.prompt} />
-        <button className="btn btn-quiet" onClick={() => openToolWindow(tool.url, tool.name)}><Icon name="window" size={16} /> Open {tool.name}</button>
+        <button className="btn btn-primary" onClick={async () => setFill(await runInTool(tool.url, tool.name, promptText))}><Icon name="sparkle" size={15} /> Run in {tool.name}</button>
+        <CopyButton text={promptText} />
         {actions.onRedo && !task.proposal && (
           <button className="btn btn-quiet" onClick={() => setRedoOpen(o => !o)} aria-expanded={redoOpen}><Icon name="redo" size={16} /> Redo this task</button>
         )}
       </div>
+      {fill && (
+        <div className={`fill-status fill-${fill}`} role="status">
+          <span className="fill-dot" aria-hidden />
+          <span>{fillMsg[fill]}</span>
+          {fill === 'no-input' && desktop && <button className="link" onClick={() => desktop!.fillTool(tool.url, promptText)}>Fill again</button>}
+        </div>
+      )}
       {redoOpen && !task.proposal && (
         <form className="redo" onSubmit={async e => {
           e.preventDefault(); if (!instruction.trim()) return;

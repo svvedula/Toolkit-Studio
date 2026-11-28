@@ -2,7 +2,7 @@
 // Responsibilities: window management, local persistence, encrypted API key,
 // the AI orchestrator transport (streams from the Anthropic API), embed checks,
 // and floating tool windows. The renderer never sees the API key.
-const { app, BrowserWindow, ipcMain, shell, safeStorage, Notification, nativeTheme } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, safeStorage, Notification, nativeTheme, clipboard } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const net = require('node:net');
@@ -48,13 +48,13 @@ function isSafePublicUrl(raw) {
 
 // ---------- windows ----------
 function createMainWindow() {
-  nativeTheme.themeSource = 'light';
+  nativeTheme.themeSource = 'dark';
   mainWindow = new BrowserWindow({
     width: 1440,
     height: 920,
     minWidth: 980,
     minHeight: 640,
-    backgroundColor: '#DADCE8',
+    backgroundColor: '#060A1E',
     title: 'Toolkit Studio',
     autoHideMenuBar: true,
     icon: path.join(__dirname, '..', 'build', 'icon.png'),
@@ -81,15 +81,74 @@ function createMainWindow() {
   else mainWindow.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
 }
 
-function openToolWindow({ url, title, pinned }) {
+// ---------- Level 1 automation: fill the prompt inside a tool window ----------
+// Runs inside the tool's page. Finds the most likely prompt box, types the
+// prompt into it the way a person would, and shows a small note. It never
+// presses Generate/Submit: the person reviews and starts the run themselves.
+const FILL_SCRIPT = (prompt) => `(() => {
+  const text = ${JSON.stringify(prompt)};
+  const visible = el => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
+    return r.width > 120 && r.height > 18 && s.visibility !== 'hidden' && s.display !== 'none' && !el.disabled && !el.readOnly; };
+  const hint = el => ((el.getAttribute('placeholder') || '') + ' ' + (el.getAttribute('aria-label') || '') + ' ' + (el.getAttribute('data-placeholder') || '') + ' ' + (el.name || '') + ' ' + (el.id || '')).toLowerCase();
+  const KEY = /prompt|describe|imagine|ask|message|type|what.*(want|create|make|build)|idea|script|text|chat|send/;
+  const BAD = /search|email|password|user|login|code|coupon|url|name/;
+  const nodes = [...document.querySelectorAll('textarea, [contenteditable="true"], [contenteditable=""], [role="textbox"], input[type="text"], input:not([type])')].filter(visible);
+  if (!nodes.length) return { ok: false, reason: 'no-input' };
+  const score = el => { const r = el.getBoundingClientRect(); const h = hint(el); let s = Math.min(r.width * r.height, 400000) / 1000;
+    if (KEY.test(h)) s += 300; if (BAD.test(h) && !KEY.test(h)) s -= 400; if (el.tagName === 'TEXTAREA' || el.isContentEditable) s += 150; if (el.tagName === 'INPUT') s -= 50; return s; };
+  const el = nodes.sort((a, b) => score(b) - score(a))[0];
+  if (score(el) < 0) return { ok: false, reason: 'no-input' };
+  el.scrollIntoView({ block: 'center' }); el.focus();
+  if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
+    const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, text);
+    el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
+  } else {
+    const sel = window.getSelection(); const range = document.createRange(); range.selectNodeContents(el); sel.removeAllRanges(); sel.addRange(range);
+    if (!document.execCommand('insertText', false, text)) { el.textContent = text; el.dispatchEvent(new InputEvent('input', { bubbles: true, data: text })); }
+  }
+  const prev = el.style.boxShadow; el.style.boxShadow = '0 0 0 3px #8A5CFF, 0 0 24px rgba(138,92,255,.7)'; setTimeout(() => { el.style.boxShadow = prev; }, 2500);
+  let note = document.getElementById('__toolkit_note');
+  if (!note) { note = document.createElement('div'); note.id = '__toolkit_note'; document.documentElement.appendChild(note); }
+  note.textContent = 'Prompt filled by Toolkit Studio. Check it, then press Generate.';
+  note.setAttribute('style', 'position:fixed;z-index:2147483647;left:50%;bottom:24px;transform:translateX(-50%);background:linear-gradient(90deg,#4F7BFF,#9B5CFF);color:#fff;font:600 14px system-ui,sans-serif;padding:10px 18px;border-radius:999px;box-shadow:0 10px 30px rgba(80,60,200,.5);pointer-events:none');
+  setTimeout(() => note && note.remove(), 6000);
+  return { ok: true, kind: el.tagName.toLowerCase() };
+})()`;
+
+const pendingFill = new Map(); // url -> prompt
+
+function sendFillStatus(url, status) {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('tool:fill-status', { url, status });
+}
+
+async function fillToolWindow(win, url, prompt, { attempts = 28, delay = 700 } = {}) {
+  if (!prompt) return;
+  clipboard.writeText(prompt); // always available as a fallback: Ctrl+V
+  for (let i = 0; i < attempts; i++) {
+    if (win.isDestroyed()) return;
+    try {
+      const res = await win.webContents.executeJavaScript(FILL_SCRIPT(prompt), true);
+      if (res && res.ok) { pendingFill.delete(url); sendFillStatus(url, 'filled'); return; }
+    } catch { /* page still loading or navigating */ }
+    await new Promise(r => setTimeout(r, delay));
+  }
+  sendFillStatus(url, 'no-input');
+}
+
+function openToolWindow({ url, title, pinned, prompt }) {
   if (!isSafePublicUrl(url)) return { ok: false, error: 'Only public https links can open in a tool window.' };
   const existing = toolWindows.get(url);
-  if (existing && !existing.isDestroyed()) { existing.focus(); return { ok: true }; }
+  if (existing && !existing.isDestroyed()) {
+    existing.focus();
+    if (prompt) { sendFillStatus(url, 'filling'); fillToolWindow(existing, url, prompt, { attempts: 6 }); }
+    return { ok: true };
+  }
   const [x, y] = mainWindow ? mainWindow.getPosition() : [80, 80];
   const win = new BrowserWindow({
     width: 1100, height: 780, x: x + 60, y: y + 40,
     title: title || 'Tool', autoHideMenuBar: true, alwaysOnTop: !!pinned,
-    backgroundColor: '#F4F4F9',
+    backgroundColor: '#0B1030',
     webPreferences: {
       contextIsolation: true, nodeIntegration: false, sandbox: true,
       // one persistent partition per host so sign-ins stick between sessions
@@ -100,9 +159,15 @@ function openToolWindow({ url, title, pinned }) {
     if (isSafePublicUrl(u)) win.loadURL(u);
     return { action: 'deny' };
   });
+  if (prompt) { pendingFill.set(url, prompt); sendFillStatus(url, 'filling'); }
+  // fill after the first load; sites that redirect to sign-in get retried on the next load
+  win.webContents.on('did-finish-load', () => {
+    const p = pendingFill.get(url);
+    if (p) fillToolWindow(win, url, p);
+  });
   win.loadURL(url);
   toolWindows.set(url, win);
-  win.on('closed', () => toolWindows.delete(url));
+  win.on('closed', () => { toolWindows.delete(url); pendingFill.delete(url); });
   return { ok: true };
 }
 
@@ -121,6 +186,14 @@ ipcMain.handle('secret:set', (_e, key) => {
 
 ipcMain.handle('shell:open', (_e, url) => { if (isSafePublicUrl(url)) shell.openExternal(url); return true; });
 ipcMain.handle('tool:window', (_e, opts) => openToolWindow(opts || {}));
+ipcMain.handle('tool:fill', (_e, { url, prompt }) => {
+  const win = toolWindows.get(url);
+  if (!win || win.isDestroyed()) return { ok: false, error: 'closed' };
+  sendFillStatus(url, 'filling');
+  fillToolWindow(win, url, String(prompt || ''), { attempts: 6 });
+  win.focus();
+  return { ok: true };
+});
 
 // Does this site allow being framed? Reads X-Frame-Options and CSP frame-ancestors.
 ipcMain.handle('embed:check', async (_e, url) => {

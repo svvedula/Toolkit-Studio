@@ -14,6 +14,8 @@ contextBridge.exposeInMainWorld('desktop', {
   },
   openExternal: (url) => ipcRenderer.invoke('shell:open', url),
   openToolWindow: (opts) => ipcRenderer.invoke('tool:window', opts),
+  fillTool: (url, prompt) => ipcRenderer.invoke('tool:fill', { url, prompt }),
+  onFillStatus: (cb) => { const h = (_e, p) => cb(p); ipcRenderer.on('tool:fill-status', h); return () => ipcRenderer.removeListener('tool:fill-status', h); },
   checkEmbed: (url) => ipcRenderer.invoke('embed:check', url),
   notify: (title, body) => ipcRenderer.invoke('notify', { title, body }),
   ai: {
