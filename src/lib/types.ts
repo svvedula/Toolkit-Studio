@@ -64,8 +64,34 @@ export interface Settings {
   askFirst: boolean;
 }
 
+export interface WorkTool {
+  id: string;
+  name: string;
+  description: string;
+  icon: string;
+  color: string;
+  inputs: import('../data/workTemplates').ToolInput[];
+  steps: import('../data/workTemplates').ToolStep[];
+  sampleOutput?: string;
+  fromTemplate?: string;
+  prompt?: string;          // the one-line request it was built from
+  source: 'ai' | 'offline' | 'template';
+  createdAt: string;
+}
+
+export interface WorkRun {
+  id: string;
+  toolId: string;
+  at: string;
+  values: Record<string, string>;
+  output: string;
+  mode: 'ai' | 'example';
+}
+
 export interface AppData {
   projects: Project[];
   saved: { type: 'tool' | 'project' | 'prompt'; id: string; label?: string; text?: string }[];
   settings: Settings;
+  workTools: WorkTool[];
+  workRuns: WorkRun[];
 }
