@@ -34,10 +34,6 @@ export default function Shell({ children }: { children: ReactNode }) {
             </li>
           ))}
         </ul>
-        <div className="rail-section">
-          <p className="rail-heading">For teams</p>
-          <a href="#/work" aria-current={current === '/work' ? 'page' : undefined}><Icon name="productivity" /> <span>Work tools</span></a>
-        </div>
         {projects.length > 0 && (
           <div className="rail-projects">
             <p className="rail-heading">Recent projects</p>

@@ -6,8 +6,6 @@ const LS_KEY = 'toolkit-studio:data';
 const DEFAULTS: AppData = {
   projects: [],
   saved: [],
-  workTools: [],
-  workRuns: [],
   settings: { model: 'claude-sonnet-5-5', heroScene: '', askFirst: true },
 };
 
