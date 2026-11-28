@@ -37,14 +37,15 @@ export function runAi(system: string, messages: Msg[], onDelta?: (chunk: string,
   const id = uid();
   let off = () => {};
   const promise = new Promise<string>(async (resolve, reject) => {
-    if (!desktop || !(await desktop.secret.has())) return reject(new NoKeyError());
+    const { provider, model } = getState().settings;
+    if (!desktop || !(await desktop.secret.has(provider))) return reject(new NoKeyError());
     let full = '';
     off = desktop.ai.on({
       delta: p => { if (p.id !== id) return; full += p.text; onDelta?.(p.text, full); },
       done: p => { if (p.id !== id) return; off(); resolve(p.text || full); },
       error: p => { if (p.id !== id) return; off(); reject(p.error === 'no-key' ? new NoKeyError() : new Error(p.error)); },
     });
-    desktop.ai.stream({ id, system, messages, maxTokens, model: getState().settings.model });
+    desktop.ai.stream({ id, system, messages, maxTokens, model, provider });
   });
   return { promise, cancel: () => { desktop?.ai.cancel(id); off(); } };
 }

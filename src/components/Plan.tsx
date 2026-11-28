@@ -14,7 +14,7 @@ export function IntakeForm({ questions, onSubmit, busy, source }: { questions: s
     <form className="intake" onSubmit={e => { e.preventDefault(); if (answered >= need) onSubmit(questions.map((q, i) => ({ q, a: answers[i] }))); }}>
       <header>
         <h2>A few questions first</h2>
-        <p>Your answers decide which tools you get and how every prompt is written. {source === 'offline' && 'These are the standard questions; add an API key in Settings to get questions written for your goal.'}</p>
+        <p>Your answers decide which tools you get and how every prompt is written. {source === 'offline' && 'These are the standard questions; connect the AI in Settings to get questions written for your goal.'}</p>
       </header>
       <ol>
         {questions.map((q, i) => (
@@ -163,7 +163,7 @@ export function PlanView({ blueprint, actions = {} }: { blueprint: Blueprint; ac
   return (
     <div className="plan">
       {blueprint.source === 'offline' && (
-        <p className="notice">This is an offline draft built from templates. <a href="#/settings">Add an API key</a> to get a plan written for your answers.</p>
+        <p className="notice">This is an offline draft built from templates. <a href="#/settings">Connect the AI</a> to get a plan written for your answers.</p>
       )}
       <section className="plan-overview">
         <div>

@@ -400,3 +400,5 @@ textarea { resize: vertical; }
 .fill-no-input { background: rgba(255, 170, 80, 0.1); border-color: rgba(255, 170, 80, 0.35); }
 .fill-no-input .fill-dot { background: #FFB066; box-shadow: 0 0 10px #FFB066; }
 @keyframes pulse { 50% { opacity: .3; } }
+.setting .seg { justify-self: start; }
+.setting select { max-width: 440px; }

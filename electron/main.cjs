@@ -13,7 +13,10 @@ const toolWindows = new Map();
 
 // ---------- local store (JSON file in userData) ----------
 const storePath = () => path.join(app.getPath('userData'), 'toolkit-store.json');
-const secretPath = () => path.join(app.getPath('userData'), 'secret.bin');
+// one encrypted key file per AI provider ('secret.bin' kept for the original Anthropic key)
+const PROVIDERS = ['anthropic', 'huggingface'];
+const cleanProvider = (p) => (PROVIDERS.includes(p) ? p : 'anthropic');
+const secretPath = (provider) => path.join(app.getPath('userData'), cleanProvider(provider) === 'anthropic' ? 'secret.bin' : `secret-${cleanProvider(provider)}.bin`);
 
 function readStore() {
   try { return JSON.parse(fs.readFileSync(storePath(), 'utf8')); } catch { return {}; }
@@ -24,9 +27,9 @@ function writeStore(data) {
   fs.renameSync(tmp, storePath());
 }
 
-function readApiKey() {
+function readApiKey(provider) {
   try {
-    const buf = fs.readFileSync(secretPath());
+    const buf = fs.readFileSync(secretPath(provider));
     return safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(buf) : buf.toString('utf8');
   } catch { return ''; }
 }
@@ -175,12 +178,12 @@ function openToolWindow({ url, title, pinned, prompt }) {
 ipcMain.handle('store:get', () => readStore());
 ipcMain.handle('store:set', (_e, data) => { writeStore(data); return true; });
 
-ipcMain.handle('secret:has', () => !!readApiKey());
-ipcMain.handle('secret:set', (_e, key) => {
+ipcMain.handle('secret:has', (_e, provider) => !!readApiKey(provider));
+ipcMain.handle('secret:set', (_e, key, provider) => {
   const value = String(key || '').trim();
-  if (!value) { try { fs.unlinkSync(secretPath()); } catch {} return true; }
+  if (!value) { try { fs.unlinkSync(secretPath(provider)); } catch {} return true; }
   const buf = safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(value) : Buffer.from(value, 'utf8');
-  fs.writeFileSync(secretPath(), buf);
+  fs.writeFileSync(secretPath(provider), buf);
   return true;
 });
 
@@ -224,7 +227,8 @@ ipcMain.handle('notify', (_e, { title, body }) => {
 const activeStreams = new Map();
 ipcMain.handle('ai:stream', async (event, req) => {
   const { id, system, messages, maxTokens, model } = req || {};
-  const apiKey = readApiKey();
+  const provider = cleanProvider(req && req.provider);
+  const apiKey = readApiKey(provider);
   const send = (ch, payload) => { if (!event.sender.isDestroyed()) event.sender.send(ch, { id, ...payload }); };
   if (!apiKey) { send('ai:error', { error: 'no-key' }); return { ok: false }; }
 
@@ -232,22 +236,26 @@ ipcMain.handle('ai:stream', async (event, req) => {
   activeStreams.set(id, ctrl);
   let full = '';
   try {
-    const res = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      signal: ctrl.signal,
-      headers: {
-        'content-type': 'application/json',
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify({
-        model: model || 'claude-sonnet-5-5',
-        max_tokens: Math.min(Number(maxTokens) || 8000, 32000),
-        system,
-        messages,
-        stream: true,
-      }),
-    });
+    const limit = Math.min(Number(maxTokens) || 8000, 32000);
+    const res = provider === 'huggingface'
+      // Hugging Face Inference Providers: OpenAI-compatible router, billed to the token owner's credits
+      ? await fetch('https://router.huggingface.co/v1/chat/completions', {
+          method: 'POST',
+          signal: ctrl.signal,
+          headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+          body: JSON.stringify({
+            model: model || 'openai/gpt-oss-120b:cheapest',
+            max_tokens: limit,
+            messages: [{ role: 'system', content: system }, ...messages],
+            stream: true,
+          }),
+        })
+      : await fetch('https://api.anthropic.com/v1/messages', {
+          method: 'POST',
+          signal: ctrl.signal,
+          headers: { 'content-type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
+          body: JSON.stringify({ model: model || 'claude-sonnet-5-5', max_tokens: limit, system, messages, stream: true }),
+        });
     if (!res.ok) {
       const txt = await res.text();
       send('ai:error', { error: `API ${res.status}: ${txt.slice(0, 400)}` });
@@ -259,16 +267,24 @@ ipcMain.handle('ai:stream', async (event, req) => {
     for (;;) {
       const { value, done } = await reader.read();
       if (done) break;
-      buffer += decoder.decode(value, { stream: true });
+      buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
       let idx;
       while ((idx = buffer.indexOf('\n\n')) !== -1) {
         const chunk = buffer.slice(0, idx);
         buffer = buffer.slice(idx + 2);
         const dataLine = chunk.split('\n').find(l => l.startsWith('data:'));
         if (!dataLine) continue;
+        const payload = dataLine.slice(5).trim();
+        if (payload === '[DONE]') continue;
         try {
-          const evt = JSON.parse(dataLine.slice(5).trim());
-          if (evt.type === 'content_block_delta' && evt.delta && evt.delta.type === 'text_delta') {
+          const evt = JSON.parse(payload);
+          const hfText = evt.choices && evt.choices[0] && evt.choices[0].delta && evt.choices[0].delta.content;
+          if (hfText) {
+            full += hfText;
+            send('ai:delta', { text: hfText });
+          } else if (evt.error && provider === 'huggingface') {
+            send('ai:error', { error: typeof evt.error === 'string' ? evt.error : (evt.error.message || 'stream error') });
+          } else if (evt.type === 'content_block_delta' && evt.delta && evt.delta.type === 'text_delta') {
             full += evt.delta.text;
             send('ai:delta', { text: evt.delta.text });
           } else if (evt.type === 'error') {

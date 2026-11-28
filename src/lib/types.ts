@@ -59,6 +59,7 @@ export interface Project {
 }
 
 export interface Settings {
+  provider: 'huggingface' | 'anthropic';
   model: string;
   heroScene: string; // optional Spline scene URL
   askFirst: boolean;

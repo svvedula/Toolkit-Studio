@@ -6,7 +6,7 @@ const LS_KEY = 'toolkit-studio:data';
 const DEFAULTS: AppData = {
   projects: [],
   saved: [],
-  settings: { model: 'claude-sonnet-5-5', heroScene: '', askFirst: true },
+  settings: { provider: 'huggingface', model: 'openai/gpt-oss-120b:cheapest', heroScene: '', askFirst: true },
 };
 
 let state: AppData = DEFAULTS;
@@ -14,7 +14,10 @@ let loaded = false;
 const listeners = new Set<() => void>();
 
 function merge(d: Partial<AppData> | null | undefined): AppData {
-  return { ...DEFAULTS, ...(d || {}), settings: { ...DEFAULTS.settings, ...(d?.settings || {}) } };
+  const saved: Partial<AppData['settings']> = { ...(d?.settings || {}) };
+  // older saves had no provider and a Claude model id: move them to the new default
+  if (!saved.provider) { delete saved.model; }
+  return { ...DEFAULTS, ...(d || {}), settings: { ...DEFAULTS.settings, ...saved } };
 }
 
 export async function loadStore() {

@@ -1,3 +1,6 @@
+import { getState } from './store';
+const getProvider = (): AiProvider => getState().settings.provider || 'huggingface';
+
 // Typed access to the Electron preload bridge, with browser fallbacks so the
 // same UI runs in `npm run dev:web` without the desktop shell.
 
@@ -11,7 +14,7 @@ export interface DesktopBridge {
   isDesktop: true;
   platform: string;
   store: { get(): Promise<any>; set(data: any): Promise<boolean> };
-  secret: { has(): Promise<boolean>; set(key: string): Promise<boolean> };
+  secret: { has(provider?: AiProvider): Promise<boolean>; set(key: string, provider?: AiProvider): Promise<boolean> };
   openExternal(url: string): Promise<boolean>;
   openToolWindow(o: { url: string; title?: string; pinned?: boolean; prompt?: string }): Promise<{ ok: boolean; error?: string }>;
   fillTool(url: string, prompt: string): Promise<{ ok: boolean; error?: string }>;
@@ -19,12 +22,13 @@ export interface DesktopBridge {
   checkEmbed(url: string): Promise<{ embeddable: boolean; reason?: string }>;
   notify(title: string, body: string): Promise<boolean>;
   ai: {
-    stream(req: { id: string; system: string; messages: { role: 'user' | 'assistant'; content: string }[]; maxTokens?: number; model?: string }): Promise<{ ok: boolean }>;
+    stream(req: { id: string; system: string; messages: { role: 'user' | 'assistant'; content: string }[]; maxTokens?: number; model?: string; provider?: AiProvider }): Promise<{ ok: boolean }>;
     cancel(id: string): Promise<boolean>;
     on(h: AiHandlers): () => void;
   };
 }
 
+export type AiProvider = 'huggingface' | 'anthropic';
 export type FillStatus = 'filling' | 'filled' | 'no-input' | 'copied';
 
 declare global { interface Window { desktop?: DesktopBridge } }
@@ -52,5 +56,5 @@ export async function runInTool(url: string, title: string, prompt: string): Pro
 }
 
 export async function hasApiKey() {
-  return desktop ? desktop.secret.has() : false;
+  return desktop ? desktop.secret.has(getProvider()) : false;
 }

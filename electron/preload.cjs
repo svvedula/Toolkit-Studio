@@ -9,8 +9,8 @@ contextBridge.exposeInMainWorld('desktop', {
     set: (data) => ipcRenderer.invoke('store:set', data),
   },
   secret: {
-    has: () => ipcRenderer.invoke('secret:has'),
-    set: (key) => ipcRenderer.invoke('secret:set', key),
+    has: (provider) => ipcRenderer.invoke('secret:has', provider),
+    set: (key, provider) => ipcRenderer.invoke('secret:set', key, provider),
   },
   openExternal: (url) => ipcRenderer.invoke('shell:open', url),
   openToolWindow: (opts) => ipcRenderer.invoke('tool:window', opts),

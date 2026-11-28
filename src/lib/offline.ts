@@ -232,5 +232,5 @@ export function offlineRecalibrate(project: Project, checkin: Checkin): { respon
   const response = blocked
     ? `Remaining milestones moved back one week so the blocker gets real time. A first task was added to work through it before anything else. Next up: ${remaining[0]?.tasks[1]?.title || remaining[0]?.tasks[0]?.title || 'review the plan'}.`
     : `Good week. Dates hold. Next up: ${remaining[0]?.tasks[0]?.title || 'all milestones are done — set a new goal'}.`;
-  return { response: response + ' (Offline recalibration: add an API key in Settings for a tailored review.)', milestones: remaining };
+  return { response: response + ' (Offline recalibration: connect the AI in Settings for a tailored review.)', milestones: remaining };
 }
